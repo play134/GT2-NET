@@ -1,0 +1,20 @@
+# Lista branca: so entra o que esta liberado abaixo. Disco, imagens, build, analise,
+# emulador e saves ficam sempre de fora.
+/*
+!/.gitignore
+!/README.md
+!/STATUS.md
+!/LICENSE
+!/.github/
+!/release/
+!/patch/
+/patch/*
+!/patch/*.c
+!/patch/*.lnk
+!/patch/build_patch.py
+!/tools/
+/tools/__pycache__/
+*.pyc
+*.bak*
+*.log
+/release/__pycache__/

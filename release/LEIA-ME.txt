@@ -1,0 +1,16 @@
+GT2-NET - Gran Turismo 2 (Arcade Mode) com link pela internet (PS1)
+
+Voce precisa do seu proprio CD: Gran Turismo 2 (Arcade Mode) (USA, SCUS-94455, v1.1),
+em .bin/.cue. Este pacote nao contem arquivos do jogo: as imagens do menu
+novo sao montadas a partir do seu proprio CD.
+
+COMO APLICAR
+  1. Arraste o .cue do jogo para cima do GT2-NET-patcher.exe
+     (ou rode: python GT2-NET-patcher.py "caminho\do\jogo.cue").
+  2. O patcher confere se o CD e a versao certa e aplica o patch.
+  3. O CD com patch e criado numa pasta nova ao lado do original.
+     O CD original nao e alterado.
+
+COMO JOGAR
+  ARCADE MODE -> 2 PLAYER BATTLE -> LINK 2 PLAYERS. Os dois consoles precisam da mesma versao.
+  Ponte (netbridge), fiacao e emulador: https://github.com/play134/GT2-NET
