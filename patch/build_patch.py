@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """build_patch.py ORIG_EXE OUT_EXE [-D NAME=V] : build gt2_link.c and put it into SCUS_944.55 (Arcade v1.1).
-Blob in the EXE's zero area; a stub in front of the first boot call copies it to 801da270 (crt0 has cleared it)."""
+The blob stays in the EXE's zero area, on the disc. A loader in a resident function that nothing calls (8006e998) runs when an
+overlay was unpacked: it reads the blob to 801da270 when the arcade menus open, and calls g2_overlay while the driver is in."""
 import argparse, hashlib, os, re, struct, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); PSYQ = r"C:\psyq"
-HOME, END, STUB, BLOB = 0x801DA270, 0x801DE688, 0x80034000, 0x80034100
+HOME, END, BLOB = 0x801DA270, 0x801DE688, 0x80034000
+LOADER, LOADEND = 0x8006E998, 0x8006EAB4
+CDREAD, OVLCLEAR, VSITE, VBLCB = 0x8007AAD4, 0x8005D97C, 0x8007D21C, 0x80083094
 SHA1 = "23803938bf67de78dd836839e690fd66c7f10d7e"
-BOOT, FLUSH = 0x80010E14, 0x8008C868
+FLUSH = 0x8008C868
 PACK, PACKORG = 0x80040000, 0x80054000     # gt2_menu.c + banners: EXE sector 97 (disc: LBA 24 + 97), read by g2_overlay
-SITES = {0x8007D21C: (0x80083094, "g2_vsync"), 0x8005DB34: (0x8005D97C, "g2_overlay")}
 jal = lambda t: 0x0C000000 | (t >> 2) & 0x3FFFFFF
 
 def main():
@@ -29,22 +31,32 @@ def main():
     off = lambda x: 0x800 + x - 0x80010000
     word = lambda x: struct.unpack_from("<I", raw, off(x))[0]
     put = lambda x, w: struct.pack_into("<I", raw, off(x), w)
-    assert not any(raw[off(STUB):off(BLOB) + len(blob)]) and BLOB + len(blob) < 0x8005D5C0
+    assert not any(raw[off(BLOB):off(BLOB) + len(blob)]) and off(BLOB) % 2048 == 0
+    assert HOME + (len(blob) + 2047 & ~2047) <= END
     hi = lambda x: ((x + 0x8000) >> 16) & 0xFFFF
     assert not any(raw[off(PACK):off(PACK) + 24576]) and off(PACK) % 2048 == 0 and BLOB + len(blob) <= PACK and PACK + 24576 < 0x8005D5C0
     raw[off(PACK):off(PACK) + len(pack)] = pack
-    e = BLOB + len(blob)
-    stub = [0x3C080000 | hi(BLOB), 0x25080000 | BLOB & 0xFFFF,        # t0 = blob
-            0x3C090000 | hi(HOME), 0x25290000 | HOME & 0xFFFF,        # t1 = home
-            0x3C0A0000 | hi(e), 0x254A0000 | e & 0xFFFF,              # t2 = end
-            0x8D0B0000, 0x25080004, 0xAD2B0000, 0x150AFFFC, 0x25290004,   # copy loop
-            0x27BDFFE8, 0xAFBF0010, jal(FLUSH), 0, 0x8FBF0010, 0x27BD0018,
-            0x08000000 | (BOOT >> 2) & 0x3FFFFFF, 0]
-    for i, w in enumerate(stub): put(STUB + 4 * i, w)
+    li = lambda r, x: [0x3C000000 | r << 16 | x >> 16, 0x34000000 | r << 21 | r << 16 | x & 0xFFFF]
+    A0, A1, A2, T0, T1, T2, T3 = 4, 5, 6, 8, 9, 10, 11
+    code, fix, lab = [], [], {}
+    def br(op, a, b, to): fix.append((len(code), to)); code.extend([op << 26 | a << 21 | b << 16, 0])
+    lw = lambda r, base, o: 0x8C000000 | base << 21 | r << 16 | o
+    code += [0x27BDFFE8, 0xAFBF0010, jal(OVLCLEAR), 0]
+    code += li(T0, VSITE) + [lw(T0, T0, 0)] + li(T1, jal(syms["g2_vsync"])); br(4, T0, T1, "in")            # the driver is there
+    code += li(T0, 0x800141D0) + [lw(T1, T0, 0), lw(T2, T0, 0x58)] + li(T3, 0x0C020E3E); br(5, T1, T3, "out")
+    code += li(T3, 0x0040F809); br(5, T2, T3, "out")                                                        # not the arcade menus
+    code += li(A0, HOME) + [0x24050000 | A1 << 16 | 24 + off(BLOB) // 2048, jal(CDREAD), 0x34060000 | len(blob)]
+    code += li(T0, HOME) + [lw(T1, T0, 0)] + li(T2, struct.unpack_from("<I", blob)[0]); br(5, T1, T2, "out")    # another disc
+    code += li(T0, HOME + len(blob)) + li(T1, syms["__bss_orgend"] + 3 & ~3)
+    lab["z"] = len(code); code += [0x25080004]; fix.append((len(code), "z")); code += [5 << 26 | T0 << 21 | T1 << 16, 0xAD00FFFC]
+    code += [jal(FLUSH), 0]
+    lab["in"] = len(code); code += [jal(syms["g2_overlay"]), 0]
+    lab["out"] = len(code); code += [0x8FBF0010, 0x27BD0018, 0x03E00008, 0]
+    for i, to in fix: code[i] |= lab[to] - i - 1 & 0xFFFF
+    assert LOADER + 4 * len(code) <= LOADEND and word(LOADER) == 0x27BDFFD8 and word(LOADEND - 8) == 0x03E00008
+    for i, w in enumerate(code): put(LOADER + 4 * i, w)
     raw[off(BLOB):off(BLOB) + len(blob)] = blob
-    assert word(0x8005D6B0) == jal(BOOT); put(0x8005D6B0, jal(STUB))
-    for s, (o, n) in SITES.items():
-        assert word(s) == jal(o), hex(s); put(s, jal(syms[n]))
+    assert word(0x8005DB34) == jal(OVLCLEAR) and word(VSITE) == jal(VBLCB); put(0x8005DB34, jal(LOADER))
     assert struct.unpack_from('<I', raw, 0x30)[0] == 0
     struct.pack_into('<I', raw, 0x30, 0x801FFF00)     # SYSTEM.CNF's STACK: the emulator's -exe does not read it
     open(a.out, "wb").write(raw)

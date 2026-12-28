@@ -1,5 +1,14 @@
 GT2-NET - Gran Turismo 2 (Arcade Mode) com link pela internet (PS1)
 
+NOVIDADES DA v0.9.1
+  - Corrigido: o Time Trial de 1 jogador travava ao comecar (v0.9).
+    Quem tem a v0.9: aplique esta versao no CD ORIGINAL, sem patch.
+  - Corrigido: o controle da porta 2 vibrava na partida online.
+  - Corrigido: alarme falso de diferenca entre os consoles (som do carro na grama).
+  - Save Replay fica bloqueado durante o link (cada um tem o seu cartao).
+  - Testado: corrida ate a bandeirada, resultados, replay, Try Again e saida.
+  Os dois jogadores precisam da MESMA versao.
+
 Voce precisa do seu proprio CD: Gran Turismo 2 (Arcade Mode) (USA, SCUS-94455, v1.1),
 em .bin/.cue. Este pacote nao contem arquivos do jogo: as imagens do menu
 novo sao montadas a partir do seu proprio CD.

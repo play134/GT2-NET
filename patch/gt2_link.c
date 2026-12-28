@@ -2,8 +2,10 @@
  * gt2_link.c - link-cable (SIO1) 2-player for Gran Turismo 2, Arcade disc v1.1 (SCUS-94455).
  *
  * The link layer is THPS3-NET's (after DUKE-NET). Linked at 0x801DA270, an unused part of the game's
- * persistent data (see STATUS.md); the blob ships in the EXE's zero area (80034100) and a stub copies
- * it at boot. Build: build_patch.py (Psy-Q).
+ * persistent data (see STATUS.md) while the arcade menus or a linked race run. The game keeps a time trial's
+ * ghost and P2's replay there, so a loader in the resident code (build_patch.py) reads the driver from the disc
+ * each time the menus open, and the driver takes itself out before anything else runs unlinked (g2_overlay).
+ * Build: build_patch.py (Psy-Q).
  *
  * Model: every screen and the race run in the same resident loop and read both pads once per frame
  * through 800838f8. While linked, each of those reads is a lockstep tick: the pad of port 1 is sent
@@ -37,12 +39,12 @@ typedef short          s16;
 /* ---------------- game (SCUS-94455 v1.1) ---------------- */
 #define PadRead       ((int (*)(u32, u32))0x800838F8)   /* (raw pad, out[4]): held, pressed, released, repeat */
 #define VblCallbacks  ((void (*)(u32))0x80083094)
-#define OvlClear      ((void (*)(void))0x8005D97C)
 #define FlushCache    ((void (*)(void))0x8008C868)
 #define IntrCallback  ((void *(*)(int, void (*)(void)))0x8008BC08)
 #define VCOUNT        R32(0x801F0440)
 #define PADOBJS       0x801F0A40        /* the current pad objects, port 1 and 2 */
 #define RAWPAD1       0x801F0A58        /* BIOS pad buffer: status type lo hi */
+#define AFTER_CURSOR  0x8005AD82        /* race overlay: after-race menu of 2P: 0 replay 1 try again 2 save replay 3 exit */
 #define OPTIONS       0x801C96B0        /* options, records, garage: what the save holds */
 #define OPT_SIZE      536               /* the options proper */
 #define OPT_PAD       10                /* pad settings, 82 bytes per player */
@@ -756,9 +758,7 @@ static u32 state_sum(void)
                 if (i == 0x804)
                     i = 0x818;          /* the view it is drawn in */
                 if (i == 0xAA4)
-                    i = 0xB28;          /* sound voices */
-                if (i == 0xB34)
-                    i = 0xB38;          /* voice number of the rally surface sound */
+                    i = 0xB3C;          /* its sounds: the SPU voices they got depend on each console's timing */
                 s = s * 31 + R32(CARS + k * CARSZ + i);
             }
         for (i = 0; i < 508; i += 4)    /* race settings and both cars */
@@ -1218,6 +1218,14 @@ int g2_pad1(u32 raw, u32 out)
         if (r2)
             PadRead(r2 + 12, (u32)S.out2);              /* port 2's own presses are not used */
         tick(in, (u32 *)out);
+        /* after-race menu, cursor on "Save Replay": only up and down get through. The two consoles share the
+           buttons but not the memory card: one player would write to, or delete from, the other's unseen */
+        if (!menu && raw != RACEPAD1 + 12 && R8(AFTER_CURSOR) == 2)
+            for (i = 0; i < 4; i++)
+            {
+                R32(out + 4 * i) &= 3;
+                S.out2[i] &= 3;
+            }
     }
     if (S.back)
         go_back(menu, (u32 *)out);
@@ -1319,15 +1327,10 @@ static void sites(u32 base, const u16 *p, u32 from, u32 to)
 
 
 /* The game records each player's pad for the replay in a stream of 17688 bytes: P1 at 801D5C58, P2 at 801DA170,
-   which is where this driver lives. In a 2 player race both recordings share P1's stream, 8704 bytes each (a
-   full one just stops); P2's 252 byte header stays where it was. The same for replays saved to and loaded from
-   the memory card. */
+   which is where this driver lives. In a linked race both recordings share P1's stream, 8704 bytes each (a full
+   one just stops); P2's 252 byte header stays where it was. They cannot be saved to the card (see g2_pad1). */
 #define P2REC   0x801D7F54
 #define RECHALF 0x2200
-static const u32 rec_save[] = {         /* a1 = s0, or P2REC when s4 (mode) == 0 and s3 (player) == 1 */
-    0x02002821, 0x16800005, 0x24020001, 0x16620003, 0, 0x3C05801D, 0x34A57F54, 0x03E00008, 0 };
-static const u32 rec_load[] = {         /* a1 += 252, or P2REC when s3 (mode) == 0 and s2 (player) == 1 */
-    0x24A500FC, 0x16600005, 0x24020001, 0x16420003, 0, 0x3C05801D, 0x34A57F54, 0x03E00008, 0 };
 
 static void word_at(u32 a, u32 from, u32 to)
 {
@@ -1337,18 +1340,43 @@ static void word_at(u32 a, u32 from, u32 to)
         th_stats[19]++;                 /* never */
 }
 
-/* an overlay was just unpacked at 80010000 (8005db34) */
+#define VSITE   0x8007D21C              /* jal VblCallbacks; jal g2_vsync tells the loader that the driver is in */
+
+/* give the memory back to the game: from here on it is the original one, until the loader reads the driver again */
+static void leave(void)
+{
+    u32 sr;
+    unlink(5);
+    restore();
+    sr = irq_off();
+    if (S.forced)
+    {
+        pad_put(0, 1);
+        pad_put(1, 1);
+    }
+    if (S.installed)
+    {
+        SIO1_CTRL = CT_RESET;
+        I_MASK &= ~(1 << 8);
+        IntrCallback(8, 0);
+    }
+    R32(VSITE) = JAL(VblCallbacks);
+    irq_restore(sr);
+    FlushCache();
+}
+
+/* an overlay was just unpacked at 80010000 (8005db34; called by the loader) */
 void g2_overlay(void)
 {
     u32 v = VCOUNT;
-    OvlClear();
+    int race = R32(0x80014BE4) == PADJAL && R32(0x8004748C) == PADJAL;                  /* 0 */
+    int menu = R32(0x800141D0) == PADJAL && R32(0x80014228) == 0x0040F809;              /* 2: ArcadeMenu */
     while ((u32)(VCOUNT - v) < CDLAG)
         ;
     S.sys = 0;
-    word_at(0x8006995C, 0x02002821, JAL(rec_save));
-    word_at(0x80069B54, 0x24A500FC, JAL(rec_load));
-    if (R32(0x800141D0) == PADJAL && R32(0x80014228) == 0x0040F809)     /* 2: ArcadeMenu */
+    if (menu)
     {
+        R32(VSITE) = JAL(g2_vsync);
         R32(0x800141D0) = JAL(g2_pad1);
         R32(0x800141DC) = JAL(g2_pad2);
         sites(0x80010000, st2, JAL(0x80015824), JAL(g2_start2));
@@ -1357,7 +1385,12 @@ void g2_overlay(void)
         if (R32(MENUPACK) == PACK_MAGIC)
             R32(0x8004FB3C) = R32(MENUPACK + 4);        /* what 2 PLAYER BATTLE opens */
     }
-    else if (R32(0x80014BE4) == PADJAL && R32(0x8004748C) == PADJAL)    /* 0: race */
+    else if (!(S.linked || S.back || S.kept) || R32(0x80011F0C) == PADJAL)              /* no session, or 1: the title */
+    {
+        leave();
+        return;
+    }
+    else if (race)                      /* others come and go between the menus and the race */
     {
         R32(0x80014BE4) = JAL(g2_padr);
         R32(0x8004748C) = JAL(g2_pad1);
@@ -1373,12 +1406,12 @@ void g2_overlay(void)
             R32(0x80015AD0) = 0x24020001;               /* one full-screen view... */
             if (S.role == 2)
                 R32(0x80015A44) = 0x24050001;           /* ...the second player's */
+            /* vibration: car a0's goes to pad a0. Here only the local player's car shakes, and on port 1 */
+            R32(0x80013684) = 0x24020000 | (S.role - 1);        /* li v0, role - 1 */
+            R32(0x80013688) = 0x14820025;                       /* bne a0, v0, 80013720 */
+            R32(0x8001368C) = 0x24020024;                       /* li v0, 36: pad 0 */
+            R32(0x80013690) = R32(0x80013694) = R32(0x80013698) = 0;
         }
-    }
-    else if (R32(0x80011F0C) == PADJAL)                 /* 1: the title: the flow was left */
-    {
-        unlink(5);
-        S.back = 0;
     }
     FlushCache();
     if (S.installed)

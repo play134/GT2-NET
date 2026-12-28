@@ -2,7 +2,9 @@
 
 Patch para o **Gran Turismo 2** de PlayStation (disco Arcade Mode, USA, SCUS-94455 v1.1) que leva o **2 Player Battle pela internet**: dois consoles (ou emuladores), cada um com o próprio carro em **tela cheia**, em vez da tela dividida.
 
-> **Estado: beta.** Funciona entre dois emuladores e já rodou contra um PS1 real pelo servidor de pareamento (duas partidas, 7 min e 1,5 min, saída normal, sem travar). Ainda não foram testados: corrida até a bandeirada, Try Again, Save Replay com link e internet real de longa distância. Detalhes em [STATUS.md](STATUS.md).
+> **Estado: beta.** Funciona entre dois emuladores e contra um PS1 real: corrida completa até a bandeirada, resultados, replay, Try Again e saída, com 0 diferenças entre os consoles. Ainda não foi testado numa ligação de internet real entre duas casas. Detalhes em [STATUS.md](STATUS.md).
+>
+> **A v0.9 travava no Time Trial de 1 jogador.** Se você aplicou a v0.9, aplique a versão nova no CD **original** (o patcher avisa se você tentar em cima da antiga).
 
 O jogo não usa o cabo link: o driver serial é novo, escrito em C (Psy-Q) e injetado no executável original.
 
@@ -21,6 +23,8 @@ Baixe o patcher em **[Releases](https://github.com/play134/GT2-NET/releases)** e
 3. **ARCADE MODE → 2 PLAYER BATTLE → LINK 2 PLAYERS.** Quem chega antes espera (triângulo desiste). **LOCAL** é o jogo original, com o 2º controle.
 4. O host (P1) escolhe Road Race ou Rally e a pista. Cada um escolhe o carro da **própria garagem**: Home Garage são os carros do host, Guest Garage os do convidado, nos dois consoles. As opções de corrida são as do host.
 5. Voltar ao ARCADE MODE encerra a sessão e devolve garagem e opções de cada um, também se a conexão cair.
+6. **Save Replay fica bloqueado em link**, porque cada console tem o seu cartão de memória e um jogador gravaria no cartão do outro. No Local funciona normalmente.
+7. Fora das partidas em link (1 jogador, Time Trial, replays, Local), o jogo roda o código original: o driver só fica na memória nos menus Arcade e durante a sessão.
 
 **Console real:** adaptador USB-serial de 3,3 V, cabo de 3 fios (TX, RX, GND), 117 647 baud.
 
@@ -32,7 +36,8 @@ Baixe o patcher em **[Releases](https://github.com/play134/GT2-NET/releases)** e
 - **Checagem de consistência:** um checksum do estado da corrida vai pelo link, e uma divergência é acusada nos dois.
 - **Queda:** se o outro sumir (7 s na corrida, 15 s fora dela) ou sair, o console volta sozinho ao ARCADE MODE.
 - **Camada de link:** quadros `7E tipo corpo CRC16 7E` com go-back-N, a mesma dos patches do Duke e do THPS.
-- **Memória:** o driver mora na área de gravação de replay do P2; em 2P as duas gravações dividem a área do P1.
+- **Memória:** o driver fica no disco e é lido para a área do fantasma/replay do P2 quando o menu Arcade abre; fora do menu Arcade e da partida em link ele sai e devolve o jogo original.
+- **Vibração:** em link, cada console só sente o próprio carro, na porta 1.
 
 ## Compilar
 

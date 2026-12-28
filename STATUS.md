@@ -10,7 +10,7 @@
 - Home Garage = carros do host, Guest Garage = carros do convidado, nos dois consoles. Opções de corrida = as do host.
 - Voltar ao menu ARCADE MODE encerra a sessão e devolve garagem e opções próprias (também se o cabo cair no meio).
 - Lockstep: cada leitura de controle (800838f8) é um tick; atraso de 3 ticks (100 ms na corrida). Cada jogador vê só o seu carro, em tela cheia.
-- Casa do driver 801da400..801de680 (1536 bytes livres); bloco no EXE em 80034100, stub 80034000. Ganchos residentes: 8005d6b0, 8007d21c, 8005db34. Tag 14 `gt2` no netbridge (**as duas pontas precisam do netbridge.py atualizado**).
+- Casa do driver 801da400..801de680 (16 bytes livres); bloco no EXE em 80034000 (só no disco), carregador em 8006e998. Ganchos residentes: 8005db34 e, com o driver dentro, 8007d21c. Tag 14 `gt2` no netbridge (**as duas pontas precisam do netbridge.py atualizado**).
 - O que precisa ser igual nos dois além das garagens: opções (801c96b0, 536 bytes) e a **memória dos menus 801d5374 (7 bytes: última escolha em cada tela)**. Sem ela, históricos diferentes abrem telas em cursores diferentes.
 
 | Teste do driver (2 emuladores) | Resultado |
@@ -49,7 +49,7 @@ Viável: driver SIO1 + lockstep de inputs, cada jogador com o carro da própria 
   (801c96b0+10+82*i): mandar pela rede a saída, não o botão bruto.
 - **800838f8** (residente) é a única leitura de controle de todos os overlays (menus e corrida).
 - Carros: 800a9428 + 0xb40*i (até 6). Simulação 8003ebe8.
-- Fora do checksum: +000, +804..+814 (vista), +aa4..+b24 e +b34 (vozes do SPU).
+- Fora do checksum: +000, +804..+814 (vista), +aa4..+b3b (sons do carro, vozes do SPU).
 
 ## Config e carros
 - Config da corrida **801d562c** (1420 bytes): +8 intervalo, +0a modo (0 = 2P, 4 = 1P), +54 varia entre execuções (local?), +5a nº de carros,
@@ -99,7 +99,7 @@ Cabo limpo (117647 baud, 0 erros de CRC), mas os menus divergiram. Achados:
   Salvar/carregar replay 2P (800698a8/80069a24) usa o endereço novo (`rec_save`/`rec_load`).
 - Testes: caso que travava passa; 2m45 com analógico sempre mexendo (`-D FAKEAN`), P1 cheio, P2 623 bytes, driver intacto (`tools/recchk.py`), 0 diferenças; ida e volta do save OK.
 - A partida das 20:32 seguia em sincronia: as 8 últimas somas iguais; a diferença do tick 2945 foi passageira e **não foi explicada**. Agora th_stats[22]/[23] contam diferenças e a última.
-- Risco conhecido: carregar do cartão ghost de 1P (80069cb8/80069d3c) ainda escreve em 801da170 e pode derrubar o driver. Não testado.
+- Ghost de 1P em 801da170: ver "Time Trial travava", abaixo.
 - `emulator/probe.lua` agora grava em `ipc/paused.txt` toda parada do emulador (antes o registro falhava calado). `tools/procram.py` lê a RAM de um emulador parado.
 
 ## Link / Local, saída automática e porta 2 (2026-12-22, noite)
@@ -123,12 +123,42 @@ Cabo limpo (117647 baud, 0 erros de CRC), mas os menus divergiram. Achados:
 - 6 conferências diferentes em 1395, todas na primeira partida (ticks 4113, 9345, 10577..10657); as seguintes voltaram a bater. Causa não investigada. Segunda partida: nenhuma.
 - Não exercitado nos registros: desligar o PS1 no meio da partida e a porta 2 no PS1 real.
 
+## Diferenças passageiras: alarme falso, corrigido (2026-12-27)
+- As 6 diferenças do PS1 real (e quase certamente a do tick 2945) eram da **conferência**, não da corrida. O objeto de som do carro vai de +aa4 a +b3b e tem 4 sons contínuos
+  de 8 bytes (+b18, +b20, +b28, +b30), cada um com o número da voz do SPU em +4. A soma pulava b1c, b24 e b34, mas incluía **+b2c**: rodas fora do asfalto (superfície 1).
+  A voz é escolhida em círculo (801efc20) entre as livres, o que depende do ritmo de cada console.
+- Reproduzido nos emuladores (`t_grass.py` + `t_state.py N voice`): 55 diferenças; tick a tick, só +b2c difere, o resto dos dois carros é idêntico. `state_sum` agora pula +aa4..+b3b: 0 com o mesmo teste.
+- Uma ponta com versão antiga e outra nova acusam diferenças o tempo todo, sem efeito na partida.
+
+## Fim de corrida (2026-12-27, 2 emuladores)
+- Bandeirada, resultados, placar, replay, Try Again (3x) e Exit: iguais nos dois, 0 diferenças em 914 conferências, driver intacto (`t_round.py`). A volta final foi marcada à mão (carro+634 = volta atual; config+0f = total).
+- **Save Replay bloqueado com link ativo** (cursor 8005ad82 == 2: só cima/baixo passam). Os botões são comuns, mas cada console tem o seu cartão: um jogador gravaria ou apagaria (L1+R1) no cartão do outro. No Local continua igual.
+
+## Time Trial travava com o disco modificado: corrigido (2026-12-28)
+- **Vale para toda imagem anterior, inclusive a beta publicada:** o Time Trial de 1 jogador travava ao começar (pc 801da358). O fantasma mora em 801da170 (mesma área da gravação do P2) e o jogo limpa essa área na largada, em cima do driver.
+- Agora o driver só está na memória nos menus Arcade e numa partida com link. O blob fica só no disco (EXE 80034000, setor 97); um carregador de ~200 bytes em **8006e998** (função residente que nada chama),
+  chamado de 8005db34 a cada overlay, lê o driver para 801da270 quando o menu Arcade abre. Em qualquer outro overlay sem sessão (ou no título) `leave()` desliga o SIO1, devolve o gancho 8007d21c e sai.
+  O gancho 8007d21c também diz se o driver está dentro (`tools/t_in.py`). 1 jogador, título, replays e Local rodam o código original; `rec_save`/`rec_load` saíram.
+- Entre o menu e a corrida passa um overlay intermediário: com sessão ativa o driver fica (sair ali derrubava o link).
+- O EXE sozinho não basta mais: o driver é lido do disco, então cada build exige `tools/mkimg.sh` e boot com cd_patched. `build/gt2_net.map` precisa acompanhar (`cp patch/gt2.map build/gt2_net.map`) para o `recchk.py`.
+- Testes (2 emuladores, pela imagem): Time Trial com volta, fantasma gravado e carregado do cartão e correndo junto; replay 2P do Local (gravado com a versão anterior) aberto no Replay Theater;
+  Time Trial e Local seguidos de link; corrida, bandeirada, Try Again, resultados e Exit com 0 diferenças; Rally com o Escudo da garagem, 0; queda da sessão 10 s; emulador desligado 13 s; porta 2 sem efeito.
+- No save de teste o Rally só aceita o Escudo; os outros carros da garagem aparecem apagados.
+- `t_round.py` marca a volta em um console de cada vez: às vezes isso gera 1 diferença naquele instante (não é do jogo).
+- Na tela Road/Rally com link só o host manda: o convidado não consegue sair por ela.
+
+## PS1 real com a imagem de 2026-12-28 (manhã)
+- Time Trial OK (não trava mais), partida online, Try Again, porta 2 sem comandos, PS1 desligado no meio (emulador no menu em 12 s): 693 conferências, 0 diferenças.
+  Servidor de partidas fora do ar nesse dia; usado `tools/live.ps1 -Direct` + `netbridge.py --serial COM3 --hdlc --udp-bind 127.0.0.1:8912 --peer 127.0.0.1:8911` (sem `-I`: o pyserial fica no site do usuário).
+- **O controle na porta 2 vibrava na partida online: corrigido.** O jogo manda a força do carro i para o controle i (80013684, overlay 0: +90/+92/+94 do objeto do controle). Com link, só o carro do jogador local, na porta 1
+  (antes o convidado sentia o carro do host). No Local é o código original. Teste: `t_rumble.py`: link, porta 2 sempre 0 e porta 1 = carro próprio nos dois papéis; Local, as duas vibram.
+- Fantasma "só sombra e teto": é do jogo, o disco original mostra igual (`t_ghostlook.py`, `analysis/fantasma.png`).
+- Driver com só 16 bytes livres em 801de688: qualquer adição precisa cortar algo.
+
 ## Não testado
-Corrida até a bandeirada, Try Again, Save Replay com link ativo, analógico/DualShock, carro de garagem no Rally com este EXE, PS1 real, internet real.
-Depois de uma queda, o convidado fica com o controle do P1 e a câmera do P2 até sair da corrida.
+No PS1 real: a correção da vibração. Internet real entre duas casas (e o servidor precisa voltar).
 Cartão do emulador B: versão de 3 carros do save (`analysis/save/B`). `tools/mkcard.py` monta cartões; vazios antigos em `analysis/save/oldcards`.
 
 ## Próximos passos
 1. Aviso de "esperando o outro jogador" na tela.
-2. PS1 real (imagem pronta). Refazer a imagem a cada mudança do driver.
-3. Corrida até o fim, Try Again e analógico.
+2. Trocar a beta publicada (trava no Time Trial) pela imagem atual. Refazer a imagem (e o release) a cada mudança do driver.

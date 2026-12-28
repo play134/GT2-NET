@@ -25,6 +25,8 @@ VERSION = "@@VERSION@@"
 GAMES = @@GAMES@@
 # imagens da tela Link 2 Players / Local: o fundo sai do CD do jogador (GT2.VOL), o release leva so o texto
 BANNER_PATCH = @@BANNERS@@
+# executaveis de versoes anteriores do patch (versao -> sha256), para avisar quem tem uma imagem antiga
+OLD_VERSIONS = @@OLD@@
 
 # ---------------- banners (release/gt2_banners.py) ----------------
 @@BANNERS_CODE@@
@@ -165,6 +167,10 @@ def identify(tracks):
             h = sha256(data)
             if h == tsha:
                 raise SystemExit("Este CD de %s ja tem o patch GT2-NET." % name)
+            for ver, osha2 in OLD_VERSIONS.items():
+                if h == osha2:
+                    raise SystemExit("Este CD tem o patch GT2-NET %s, uma versao anterior.\n"
+                                     "Aplique esta versao no CD ORIGINAL (sem patch), nao em cima da antiga." % ver)
             if size != osize or h != osha:
                 raise SystemExit("O %s deste CD nao e o esperado para %s (versao/regiao diferente ou modificado).\n"
                                  "O patch e para a versao USA original." % (iso, name))

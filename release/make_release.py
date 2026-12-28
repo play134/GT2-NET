@@ -13,6 +13,7 @@ import os
 import struct
 import sys
 import zlib
+import json
 import glob
 import re
 
@@ -75,10 +76,16 @@ def main():
     code = "\n".join(l for l in code.splitlines() if not l.startswith(("import ", "from ")))
     src = (src.replace("@@VERSION@@", version).replace("@@GAMES@@", "\n".join(lines))
               .replace("@@BANNERS@@", repr(banners)).replace("@@BANNERS_CODE@@", code))
+    # versoes anteriores (release/versions.json): o patcher avisa quem aplicar em cima de uma imagem antiga
+    vpath = os.path.join(HERE, "versions.json")
+    vers = json.load(open(vpath)) if os.path.exists(vpath) else {}
+    src = src.replace("@@OLD@@", repr({k: v for k, v in vers.items() if k != version}))
     os.makedirs(os.path.join(HERE, "dist"), exist_ok=True)
     out = os.path.join(HERE, "dist", "GT2-NET-patcher.py")
     open(out, "w", encoding="utf-8", newline="\n").write(src)
     print("gerado:", out)
+    vers[version] = hashlib.sha256(open(os.path.join(ROOT, "build", GAMES[0][3]), "rb").read()).hexdigest()
+    json.dump(vers, open(vpath, "w"), indent=1)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@ H=os.path.dirname(os.path.abspath(__file__));I=sys.argv[sys.argv.index('-i')+1] 
 s=u.spec_from_file_location('emu',H+'/emu.py');e=u.module_from_spec(s);s.loader.exec_module(e);e.INST=I
 ST=int(re.search(r'([0-9A-Fa-f]{8})\s+th_stats\s',open(H+'/../patch/gt2.map',encoding='latin-1').read()).group(1),16)
 NAMES="irq ok badcrc sent retx lineerr drops sess stalls checks desync end endtick resets msgs role linked tick loads".split()
-stat=lambda:dict(zip(NAMES+['x19','rx','maxirq','diffs','lastdiff'],struct.unpack('<24I',e.read(ST,96))))
+IN=lambda:e.read(0x8007d21c,4)!=bytes.fromhex('250c020c')      # the driver leaves memory outside the menus and linked races: its counters are the game's data then
+stat=lambda:dict(zip(NAMES+['x19','rx','maxirq','diffs','lastdiff'],struct.unpack('<24I',e.read(ST,96) if IN() else bytes(96))))
 S0=int(re.search(r'([0-9A-Fa-f]{8})\s+__bss_org\s',open(H+'/../patch/gt2.map',encoding='latin-1').read()).group(1),16)      # the driver's state (static S in gt2_link.c, first in .bss): +172 installed, +184 own id, +185 peer id
 W=lambda a:struct.unpack('<I',e.read(a,4))[0]
 log=lambda *m:print(time.strftime('%H:%M:%S'),*m,flush=True)
